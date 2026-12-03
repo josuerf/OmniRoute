@@ -940,7 +940,7 @@ export async function createApiKeyFromPolicy(
 export interface ApiKeyLookupByName {
   id: string;
   name: string;
-  /** Plaintext key value as stored; null when the row only carries a hash. */
+  /** Decrypted key value; null when the row only carries a hash or the secret cannot be decrypted. */
   key: string | null;
   storedAsHashOnly: boolean;
   isActive: boolean;
@@ -966,7 +966,11 @@ export function getApiKeyByName(name: string): ApiKeyLookupByName | null {
     )
     .get(name) as Record<string, unknown> | undefined;
   if (!row) return null;
-  const key = typeof row.key === "string" ? row.key : "";
+  // The column holds an `enc:v1:` envelope when STORAGE_ENCRYPTION_KEY is set: classify and
+  // hand out the decrypted secret. An envelope that does not decrypt (changed key) comes back
+  // null and counts as unavailable ("hash only"), so the ciphertext never leaves this module.
+  const decrypted = decryptApiKeySecret(row.key);
+  const key = typeof decrypted === "string" ? decrypted : "";
   const keyHash = typeof row.key_hash === "string" ? row.key_hash : "";
   const hashOnly = key === "" || (keyHash !== "" && key === keyHash) || SHA256_HEX.test(key);
   return {
